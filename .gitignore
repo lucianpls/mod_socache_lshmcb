@@ -53,3 +53,8 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Visual Studio
+*.user
+.vs
+mod_soca.*

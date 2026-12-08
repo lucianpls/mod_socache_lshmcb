@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="mod_socache_lshmcb.vcxproj" Id="e1ece7bf-84cf-462c-819e-4d99d57686f9" />
+</Solution>
