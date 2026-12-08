@@ -956,11 +956,13 @@ static int shmcb_subcache_retrieve(server_rec *s, SHMCBHeader *header,
                     ? 0 : -1;
             }
             else {
-                /* Already stale, treat as not-found, do not modify the cache */
+                // Already stale, treat as not-found, do not modify the cache
+                //
                 //idx->removed = 1;
                 //header->stat_expiries++;
                 //ap_log_error(APLOG_MARK, APLOG_DEBUG, 0, s, APLOGNO(00850)
                 //             "shmcb_subcache_retrieve discarding expired entry");
+                //
                 return -1;
             }
         }
