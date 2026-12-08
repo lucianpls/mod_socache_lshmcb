@@ -930,6 +930,7 @@ static int shmcb_subcache_retrieve(server_rec *s, SHMCBHeader *header,
             && shmcb_cyclic_memcmp(header->subcache_data_size,
                                    SHMCB_DATA(header, subcache),
                                    idx->data_pos, id, idx->id_len) == 0) {
+            // Found a match
             ap_log_error(APLOG_MARK, APLOG_DEBUG, 0, s, APLOGNO(00849)
                          "match at idx=%d, data=%d", pos, idx->data_pos);
             if (idx->expires > now) {
@@ -946,15 +947,20 @@ static int shmcb_subcache_retrieve(server_rec *s, SHMCBHeader *header,
                 shmcb_cyclic_cton_memcpy(header->subcache_data_size,
                                          dest, SHMCB_DATA(header, subcache),
                                          data_offset, *destlen);
-
-                return 0;
+                // Check the id again, to reduce the chance of returning 
+                // a false positive when the cache is being modified concurrently
+                return (idx->id_len == idlen
+                    && shmcb_cyclic_memcmp(header->subcache_data_size,
+                        SHMCB_DATA(header, subcache),
+                        idx->data_pos, id, idx->id_len) == 0)
+                    ? 0 : -1;
             }
             else {
-                /* Already stale, quietly remove and treat as not-found */
-                idx->removed = 1;
-                header->stat_expiries++;
-                ap_log_error(APLOG_MARK, APLOG_DEBUG, 0, s, APLOGNO(00850)
-                             "shmcb_subcache_retrieve discarding expired entry");
+                /* Already stale, treat as not-found, do not modify the cache */
+                //idx->removed = 1;
+                //header->stat_expiries++;
+                //ap_log_error(APLOG_MARK, APLOG_DEBUG, 0, s, APLOGNO(00850)
+                //             "shmcb_subcache_retrieve discarding expired entry");
                 return -1;
             }
         }
