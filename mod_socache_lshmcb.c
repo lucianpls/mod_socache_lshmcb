@@ -170,7 +170,7 @@ struct ap_socache_instance_t {
 #define SHMCB_SUBCACHE(pHeader, num) \
                 (SHMCBSubcache *)(((unsigned char *)(pHeader)) + \
                         ALIGNED_HEADER_SIZE + \
-                        (num) * ((pHeader)->subcache_size))
+                        (num) * (apr_uint64_t)((pHeader)->subcache_size))
 
 /* This macro takes a pointer to the header and an id and returns a
  * pointer to the corresponding subcache. */
@@ -677,7 +677,7 @@ static void socache_shmcb_status(ap_socache_instance_t *ctx,
     }
     index_pct = (int)((100ull * total) / (header->index_num *
                                           header->subcache_num));
-    cache_pct = (int)((100ull * cache_total) / (header->subcache_data_size *
+    cache_pct = (int)((100ull * cache_total) / ((apr_uint64_t)(header->subcache_data_size) *
                                                 header->subcache_num));
     /* Generate Output */
     if (!(flags & AP_STATUS_SHORT)) {
