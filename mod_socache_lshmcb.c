@@ -12,6 +12,13 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
+ * 
+ * Modified from github://apache/httpd
+ * 
+ * - Larger cache sizes, with unit suffixes (k, m, g)
+ * - Double-check on read, to improve lockless use
+ * - No expiration when reading, only on writes
+ * 
  */
 
 #include "httpd.h"
@@ -41,6 +48,10 @@
  * XXX It should be possible to extend that so that the total cache size can
  * XXX be APR_SIZE_MAX and only the object size needs to be smaller than
  * XXX UINT_MAX.
+ * 
+ * ZZZ Modified so the total cache size can be 256 * UINT_MAX, but the subcache
+ * ZZZ is still limited to UINT_MAX. This is because the subcache_data_size is
+ * ZZZ an unsigned int
  */
 #define SHMCB_MAX_SIZE APR_SIZE_MAX
 
