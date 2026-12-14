@@ -27,7 +27,7 @@ filename is the name of the file that will be used to create the shared memory s
 This file must be writable by the user that runs the Apache HTTP Server. It might not be
 needed or used on all platforms.
 The total size is enclosed in parantheses, and is the size of the shared memory segment in bytes.
-The default size is 512kB. The maximum size is 2GB-1 bytes.
+The default size is 512kB. The maximum segment size is 4GB-1 bytes.
 
 There is also a second form of adjusting the internal parameters of a socache, in the form of 
 hints. The socache hints are three numerical values:
