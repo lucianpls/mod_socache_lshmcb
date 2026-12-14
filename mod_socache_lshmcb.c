@@ -29,6 +29,7 @@
 #include "mod_status.h"
 
 #include "apr.h"
+#include "apr_lib.h"
 #include "apr_strings.h"
 #include "apr_time.h"
 #include "apr_shm.h"
@@ -212,14 +213,14 @@ static void shmcb_cyclic_ntoc_memcpy(unsigned int buf_size, unsigned char *data,
                                      unsigned int dest_offset, const unsigned char *src,
                                      unsigned int src_len)
 {
-    if (dest_offset + src_len < buf_size)
-        /* It be copied all in one go */
+    if (((apr_uint64_t)dest_offset) + src_len < (apr_uint64_t)buf_size)
+        /* It can be copied in one go */
         memcpy(data + dest_offset, src, src_len);
     else {
         /* Copy the two splits */
         memcpy(data + dest_offset, src, buf_size - dest_offset);
         memcpy(data, src + buf_size - dest_offset,
-               src_len + dest_offset - buf_size);
+               (size_t)src_len + (size_t)dest_offset - (size_t)buf_size);
     }
 }
 
@@ -228,14 +229,14 @@ static void shmcb_cyclic_cton_memcpy(unsigned int buf_size, unsigned char *dest,
                                      const unsigned char *data, unsigned int src_offset,
                                      unsigned int src_len)
 {
-    if (src_offset + src_len < buf_size)
-        /* It be copied all in one go */
+    if (((apr_uint64_t)src_offset) + src_len < (apr_uint64_t)buf_size)
+        /* It can be copied in one go */
         memcpy(dest, data + src_offset, src_len);
     else {
         /* Copy the two splits */
         memcpy(dest, data + src_offset, buf_size - src_offset);
         memcpy(dest + buf_size - src_offset, data,
-               src_len + src_offset - buf_size);
+               (size_t)src_len + (size_t)src_offset - (size_t)buf_size);
     }
 }
 
@@ -247,7 +248,7 @@ static int shmcb_cyclic_memcmp(unsigned int buf_size, unsigned char *data,
                                const unsigned char *src,
                                unsigned int src_len)
 {
-    if (dest_offset + src_len < buf_size)
+    if ((apr_uint64_t)dest_offset + src_len < (apr_uint64_t)buf_size)
         /* It be compared all in one go */
         return memcmp(data + dest_offset, src, src_len);
     else {
@@ -259,7 +260,7 @@ static int shmcb_cyclic_memcmp(unsigned int buf_size, unsigned char *data,
             return diff;
         }
         return memcmp(data, src + buf_size - dest_offset,
-                      src_len + dest_offset - buf_size);
+                      (size_t)src_len + (size_t)dest_offset - (size_t)buf_size);
     }
 }
 
@@ -302,6 +303,9 @@ static const char *socache_shmcb_create(ap_socache_instance_t **context,
                                         const char *arg,
                                         apr_pool_t *tmp, apr_pool_t *p)
 {
+    if (sizeof(apr_size_t) != sizeof(apr_uint64_t))
+        return "This provider requires a 64-bit platform";
+
     ap_socache_instance_t *ctx;
     char *path, *cp, *cp2;
 
@@ -332,36 +336,29 @@ static const char *socache_shmcb_create(ap_socache_instance_t **context,
         ctx->shm_size = (apr_size_t)strtoull(cp, &endptr, 10);
         if (endptr != cp2) {
             // Allow one letter suffix for size
-            if (endptr != cp2 - 1 || (*endptr != 'k' && *endptr != 'K' &&
-                *endptr != 'm' && *endptr != 'M' && *endptr != 'g' &&
-                *endptr != 'G')) {
+            if (endptr != cp2 - 1)
                 return "Invalid argument: cache size not numerical";
-            }
-            apr_size_t multiplier = 1;
-            switch (*endptr) {
-            case 'k':
-            case 'K':
-                multiplier = 1024;
-                break;
-            case 'm':
-            case 'M':
-                multiplier = 1024 * 1024;
-                break;
-            case 'g':
+            apr_size_t shift = 0;
+            switch (apr_toupper(*endptr)) {
             case 'G':
-                multiplier = 1024 * 1024 * 1024;
+                shift += 10;
+            case 'M':
+                shift += 10;
+            case 'K':
+                shift += 10;
                 break;
             default:
-                return "Invalid argument: cache size suffix must be k, m or g";
+                return "Invalid argument: cache size suffix must be K, M or G";
             }
-            // Check for overflow before multiplying
-            if (ctx->shm_size > SHMCB_MAX_SIZE / multiplier) {
+
+            // Check for overflow
+            if (ctx->shm_size >> (50 - shift)) {
                 return apr_psprintf(tmp, "Invalid argument: size has "
                     "to be < %" APR_SIZE_T_FMT " bytes on this platform",
-                    SHMCB_MAX_SIZE);
+                    (apr_size_t)UINT_MAX * 256);
             }
-            // Multiply the size by the multiplier
-            ctx->shm_size *= multiplier;
+
+            ctx->shm_size <<= shift;
         }
 
         if (ctx->shm_size < 8192) {
@@ -369,11 +366,6 @@ static const char *socache_shmcb_create(ap_socache_instance_t **context,
 
         }
 
-        if (ctx->shm_size >= SHMCB_MAX_SIZE) {
-            return apr_psprintf(tmp, "Invalid argument: size has "
-                    "to be < %" APR_SIZE_T_FMT " bytes on this platform",
-                    SHMCB_MAX_SIZE);
-        }
         // One more check, the total size has to be under MAX_INT * 256
         // This is because the subcache size is divided by 256 to get the subcache size
         if (ctx->shm_size >= ((apr_size_t)UINT_MAX * 256)) {
@@ -542,9 +534,8 @@ static apr_status_t socache_shmcb_init(ap_socache_instance_t *ctx,
 
 static void socache_shmcb_destroy(ap_socache_instance_t *ctx, server_rec *s)
 {
-    if (ctx) {
+    if (ctx)
         apr_pool_cleanup_run(ctx->pool, ctx, socache_shmcb_cleanup);
-    }
 }
 
 static apr_status_t socache_shmcb_store(ap_socache_instance_t *ctx,
@@ -775,6 +766,7 @@ static void shmcb_subcache_expire(server_rec *s, SHMCBHeader *header,
     unsigned int new_idx_pos = subcache->idx_pos;
     SHMCBIndex *idx = NULL;
 
+    // Removes entries until we find one that is not cleared or expired
     while (loop < subcache->idx_used) {
         idx = SHMCB_INDEX(subcache, new_idx_pos);
         if (idx->removed)
@@ -926,7 +918,7 @@ static int shmcb_subcache_retrieve(server_rec *s, SHMCBHeader *header,
     apr_time_t now = apr_time_now();
 
     pos = subcache->idx_pos;
-
+    // TODO: Loop backwards, to check recent entries first
     while (loop < subcache->idx_used) {
         SHMCBIndex *idx = SHMCB_INDEX(subcache, pos);
 
@@ -944,38 +936,28 @@ static int shmcb_subcache_retrieve(server_rec *s, SHMCBHeader *header,
             // Found a match
             ap_log_error(APLOG_MARK, APLOG_DEBUG, 0, s, APLOGNO(00849)
                          "match at idx=%d, data=%d", pos, idx->data_pos);
-            if (idx->expires > now) {
-                unsigned int data_offset;
+            if (idx->expires < now)
+                return -1; // Don't return stale entries
+            unsigned int data_offset;
 
-                /* Find the offset of the data segment, after the id */
-                data_offset = SHMCB_CYCLIC_INCREMENT(idx->data_pos,
-                                                     idx->id_len,
-                                                     header->subcache_data_size);
+            /* Find the offset of the data segment, after the id */
+            data_offset = SHMCB_CYCLIC_INCREMENT(idx->data_pos,
+                                                    idx->id_len,
+                                                    header->subcache_data_size);
 
-                *destlen = idx->data_used - idx->id_len;
+            *destlen = idx->data_used - idx->id_len;
 
-                /* Copy out the data */
-                shmcb_cyclic_cton_memcpy(header->subcache_data_size,
-                                         dest, SHMCB_DATA(header, subcache),
-                                         data_offset, *destlen);
-                // Check the id again, to reduce the chance of returning 
-                // a false positive when the cache is being modified concurrently
-                return (idx->id_len == idlen
-                    && shmcb_cyclic_memcmp(header->subcache_data_size,
-                        SHMCB_DATA(header, subcache),
-                        idx->data_pos, id, idx->id_len) == 0)
-                    ? 0 : -1;
-            }
-            else {
-                // Already stale, treat as not-found, do not modify the cache
-                //
-                //idx->removed = 1;
-                //header->stat_expiries++;
-                //ap_log_error(APLOG_MARK, APLOG_DEBUG, 0, s, APLOGNO(00850)
-                //             "shmcb_subcache_retrieve discarding expired entry");
-                //
-                return -1;
-            }
+            /* Copy out the data */
+            shmcb_cyclic_cton_memcpy(header->subcache_data_size,
+                                        dest, SHMCB_DATA(header, subcache),
+                                        data_offset, *destlen);
+            // Check the id again, to reduce the chance of returning 
+            // a false positive when the cache is being modified concurrently
+            return (idx->id_len == idlen
+                && shmcb_cyclic_memcmp(header->subcache_data_size,
+                    SHMCB_DATA(header, subcache),
+                    idx->data_pos, id, idx->id_len) == 0)
+                ? 0 : -1;
         }
         /* Increment */
         loop++;

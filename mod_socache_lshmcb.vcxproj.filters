@@ -19,4 +19,8 @@
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
+  <ItemGroup>
+    <None Include="manual.md" />
+    <None Include="README.md" />
+  </ItemGroup>
 </Project>
