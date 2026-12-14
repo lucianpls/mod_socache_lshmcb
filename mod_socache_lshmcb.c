@@ -538,6 +538,34 @@ static void socache_shmcb_destroy(ap_socache_instance_t *ctx, server_rec *s)
         apr_pool_cleanup_run(ctx->pool, ctx, socache_shmcb_cleanup);
 }
 
+// Find a matching entry in a subcache, returning the absolute index of the 
+// entry if the key is found, or header->index_num (one more than the last valid index)
+static unsigned int shmcb_find(SHMCBHeader* header, SHMCBSubcache* subcache,
+    const unsigned char* id, unsigned int idlen, apr_time_t now)
+{
+    unsigned int loop;
+    for (loop = 0; loop < subcache->idx_used; loop++) {
+        // Absolute index of the entry to check
+        unsigned int v = SHMCB_CYCLIC_INCREMENT(subcache->idx_pos, loop, header->index_num);
+        SHMCBIndex* idx = SHMCB_INDEX(subcache, v);
+        if (idx->removed) {
+            continue;
+        }
+        if (idx->expires < now) {
+            continue;
+        }
+        if (idx->id_len != idlen) {
+            continue;
+        }
+        if (!shmcb_cyclic_memcmp(header->subcache_data_size,
+            SHMCB_DATA(header, subcache),
+            idx->data_pos, id, idlen)) {
+            return v;
+        }
+    }
+    return header->index_num;
+}
+
 static apr_status_t socache_shmcb_store(ap_socache_instance_t *ctx,
                                         server_rec *s, const unsigned char *id,
                                         unsigned int idlen, apr_time_t expiry,
@@ -558,6 +586,23 @@ static apr_status_t socache_shmcb_store(ap_socache_instance_t *ctx,
                 "(%u bytes)", idlen);
         return APR_EINVAL;
     }
+
+    // If the entry is already present, check that is the same
+    unsigned int existing = shmcb_find(header, subcache, id, idlen, apr_time_now());
+    if (existing < header->index_num) {
+        SHMCBIndex* existing_idx = SHMCB_INDEX(subcache, existing);
+        if (existing_idx->data_used == idlen + len_encoded) {
+            // If it's the same, don't replace it
+            if (!shmcb_cyclic_memcmp(header->subcache_data_size,
+                SHMCB_DATA(header, subcache),
+                existing_idx->data_pos + idlen, encoded, len_encoded)) {
+                // Update the expiry time, should be longer
+                existing_idx->expires = expiry;
+                return APR_SUCCESS;
+            }
+        }
+    }
+
     tryreplace = shmcb_subcache_remove(s, header, subcache, id, idlen);
     if (shmcb_subcache_store(s, header, subcache, encoded,
                              len_encoded, id, idlen, expiry)) {
