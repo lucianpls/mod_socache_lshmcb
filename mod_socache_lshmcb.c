@@ -591,15 +591,12 @@ static apr_status_t socache_shmcb_store(ap_socache_instance_t *ctx,
     unsigned int existing = shmcb_find(header, subcache, id, idlen, apr_time_now());
     if (existing < header->index_num) {
         SHMCBIndex* existing_idx = SHMCB_INDEX(subcache, existing);
-        if (existing_idx->data_used == idlen + len_encoded) {
-            // If it's the same, don't replace it
-            if (!shmcb_cyclic_memcmp(header->subcache_data_size,
+        if (existing_idx->data_used == idlen + len_encoded &&
+            !shmcb_cyclic_memcmp(header->subcache_data_size,
                 SHMCB_DATA(header, subcache),
                 existing_idx->data_pos + idlen, encoded, len_encoded)) {
-                // Update the expiry time, should be longer
-                existing_idx->expires = expiry;
-                return APR_SUCCESS;
-            }
+            existing_idx->expires = expiry;
+            return APR_SUCCESS;
         }
     }
 
@@ -682,7 +679,8 @@ static void socache_shmcb_status(ap_socache_instance_t *ctx,
 {
     server_rec *s = r->server;
     SHMCBHeader *header = ctx->header;
-    unsigned int loop, total = 0, cache_total = 0, non_empty_subcaches = 0;
+    unsigned int loop, total = 0, non_empty_subcaches = 0;
+    apr_uint64_t cache_total = 0;
     apr_time_t idx_expiry, min_expiry = 0, max_expiry = 0;
     apr_time_t now = apr_time_now();
     double expiry_total = 0;
@@ -713,7 +711,7 @@ static void socache_shmcb_status(ap_socache_instance_t *ctx,
     }
     index_pct = (int)((100ull * total) / (header->index_num *
                                           header->subcache_num));
-    cache_pct = (int)((100ull * cache_total) / ((apr_uint64_t)(header->subcache_data_size) *
+    cache_pct = (int)((100 * cache_total) / ((apr_uint64_t)(header->subcache_data_size) *
                                                 header->subcache_num));
     /* Generate Output */
     if (!(flags & AP_STATUS_SHORT)) {
